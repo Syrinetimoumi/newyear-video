@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Preview — Last Deploy of 2026</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background: #060e1a;
+      color: #e8eaf0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Top bar ── */
+    #toolbar {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      background: #0a1628;
+      border-bottom: 1px solid #1e3a5a;
+      flex-wrap: wrap;
+    }
+    #toolbar h1 {
+      font-size: 15px;
+      font-weight: 600;
+      color: #f5c842;
+      margin: 0;
+      white-space: nowrap;
+    }
+    #toolbar label {
+      font-size: 13px;
+      color: #7a8fa8;
+      white-space: nowrap;
+    }
+    #scrubber {
+      flex: 1 1 200px;
+      min-width: 120px;
+      accent-color: #f5c842;
+      cursor: pointer;
+    }
+    #time-display {
+      font-family: "Consolas", monospace;
+      font-size: 14px;
+      color: #f5c842;
+      min-width: 52px;
+      text-align: right;
+    }
+    button {
+      background: #1e3a5a;
+      border: 1px solid #2a5a8a;
+      color: #e8eaf0;
+      border-radius: 6px;
+      padding: 6px 14px;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s;
+    }
+    button:hover { background: #2a5080; }
+    button.active { background: #f5c842; color: #0a1628; border-color: #f5c842; }
+
+    #frame-display {
+      font-family: "Consolas", monospace;
+      font-size: 12px;
+      color: #4fa3e0;
+      white-space: nowrap;
+    }
+
+    /* ── Viewer ── */
+    #viewer {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #040b16;
+      padding: 16px;
+    }
+    #frame-container {
+      position: relative;
+      /* aspect-ratio mirrors the composition: 1080 × 1350 */
+      aspect-ratio: 1080 / 1350;
+      max-height: 100%;
+      max-width: 100%;
+      background: #0d1b2e;
+      border: 1px solid #1e3a5a;
+      border-radius: 4px;
+      overflow: hidden;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.6);
+    }
+    #composition-frame {
+      border: 0;
+      /* Fill the container while keeping native 1080×1350 coords inside */
+      width: 1080px;
+      height: 1350px;
+      transform-origin: top left;
+      /* scale set by JS */
+    }
+
+    /* Scene timeline strip */
+    #scene-strip {
+      flex: 0 0 auto;
+      display: flex;
+      height: 28px;
+      background: #0a1628;
+      border-top: 1px solid #1e3a5a;
+      overflow: hidden;
+      position: relative;
+    }
+    .scene-block {
+      position: absolute;
+      top: 4px; bottom: 4px;
+      border-radius: 3px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 600;
+      color: #0a1628;
+      overflow: hidden;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: filter 0.15s;
+    }
+    .scene-block:hover { filter: brightness(1.2); }
+    #playhead-line {
+      position: absolute;
+      top: 0; bottom: 0;
+      width: 2px;
+      background: #f5c842;
+      pointer-events: none;
+      transition: left 0.03s linear;
+    }
+  </style>
+</head>
+<body>
+
+<div id="toolbar">
+  <h1>Last Deploy of 2026</h1>
+  <button id="btn-play">▶ Play</button>
+  <button id="btn-restart">⟳ Restart</button>
+  <label>Scrub:</label>
+  <input id="scrubber" type="range" min="0" max="2500" step="1" value="0" />
+  <span id="time-display">0.00 s</span>
+  <span id="frame-display">frame 0</span>
+</div>
+
+<div id="viewer">
+  <div id="frame-container">
+    <iframe id="composition-frame" src="index.html" scrolling="no"></iframe>
+  </div>
+</div>
+
+<div id="scene-strip">
+  <!-- filled by JS -->
+  <div id="playhead-line"></div>
+</div>
+
+<script>
+(function () {
+  const DURATION  = 25;      // seconds
+  const FPS       = 30;
+  const TOTAL_F   = DURATION * FPS;   // 750 frames
+
+  const SCENES = [
+    { start: 0,  dur: 4,  label: "1 · Policy",   color: "#4fa3e0" },
+    { start: 4,  dur: 4,  label: "2 · Pigeons",  color: "#f5c842" },
+    { start: 8,  dur: 10, label: "3 · Countdown",color: "#e53935" },
+    { start: 18, dur: 3,  label: "4 · Fireworks",color: "#43a047" },
+    { start: 21, dur: 4,  label: "5 · Twist",    color: "#c888e8" },
+  ];
+
+  const scrubber    = document.getElementById("scrubber");
+  const timeDisplay = document.getElementById("time-display");
+  const frameDisp   = document.getElementById("frame-display");
+  const btnPlay     = document.getElementById("btn-play");
+  const btnRestart  = document.getElementById("btn-restart");
+  const iframeEl    = document.getElementById("composition-frame");
+  const container   = document.getElementById("frame-container");
+  const strip       = document.getElementById("scene-strip");
+  const playhead    = document.getElementById("playhead-line");
+
+  let playing   = false;
+  let startWall = null;   // wall-clock ms when playback started
+  let startSec  = 0;      // composition second when playback started
+  let rafId     = null;
+
+  // ── Scale iframe to fit container ──────────────────────────────────
+  function scaleIframe() {
+    const cw = container.clientWidth;
+    const ch = container.clientHeight;
+    const sx = cw / 1080;
+    const sy = ch / 1350;
+    const s  = Math.min(sx, sy);
+    iframeEl.style.transform = `scale(${s})`;
+  }
+  scaleIframe();
+  window.addEventListener("resize", scaleIframe);
+
+  // ── Build scene strip ───────────────────────────────────────────────
+  SCENES.forEach(sc => {
+    const left  = (sc.start / DURATION) * 100;
+    const width = (sc.dur   / DURATION) * 100;
+    const block = document.createElement("div");
+    block.className = "scene-block";
+    block.style.left      = left  + "%";
+    block.style.width     = width + "%";
+    block.style.background = sc.color;
+    block.textContent = sc.label;
+    block.addEventListener("click", () => seekTo(sc.start));
+    strip.appendChild(block);
+  });
+
+  // ── Seek helpers ────────────────────────────────────────────────────
+  function getTimeline() {
+    try {
+      return iframeEl.contentWindow &&
+             iframeEl.contentWindow.__timelines &&
+             iframeEl.contentWindow.__timelines["last-deploy-2026"];
+    } catch (e) { return null; }
+  }
+
+  function seekTo(sec) {
+    sec = Math.max(0, Math.min(DURATION, sec));
+    const tl = getTimeline();
+    if (tl) tl.seek(sec, false);
+
+    // Also pass ?frame= into URL so HyperFrames renderer can use it
+    const frame = Math.round(sec * FPS);
+    scrubber.value = Math.round(sec * 100);
+    timeDisplay.textContent = sec.toFixed(2) + " s";
+    frameDisp.textContent   = "frame " + frame;
+
+    // Playhead bar
+    playhead.style.left = (sec / DURATION * 100) + "%";
+  }
+
+  // ── Scrubber ────────────────────────────────────────────────────────
+  scrubber.addEventListener("input", () => {
+    const sec = scrubber.value / 100;
+    if (playing) stopPlayback();
+    seekTo(sec);
+  });
+
+  // ── Playback loop ───────────────────────────────────────────────────
+  function tick(now) {
+    if (!playing) return;
+    const elapsed = (now - startWall) / 1000;
+    let sec = startSec + elapsed;
+    if (sec >= DURATION) {
+      sec = DURATION;
+      seekTo(sec);
+      stopPlayback();
+      return;
+    }
+    seekTo(sec);
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function startPlayback() {
+    playing   = true;
+    startWall = performance.now();
+    startSec  = parseFloat(scrubber.value) / 100;
+    if (startSec >= DURATION) startSec = 0;
+    btnPlay.textContent = "⏸ Pause";
+    btnPlay.classList.add("active");
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function stopPlayback() {
+    playing = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    btnPlay.textContent = "▶ Play";
+    btnPlay.classList.remove("active");
+  }
+
+  btnPlay.addEventListener("click", () => {
+    if (playing) stopPlayback();
+    else startPlayback();
+  });
+
+  btnRestart.addEventListener("click", () => {
+    stopPlayback();
+    seekTo(0);
+    startPlayback();
+  });
+
+  // ── Keyboard shortcuts ──────────────────────────────────────────────
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (playing) stopPlayback(); else startPlayback();
+    }
+    if (e.code === "ArrowLeft") {
+      stopPlayback();
+      seekTo(parseFloat(scrubber.value) / 100 - (e.shiftKey ? 1 : 1/FPS));
+    }
+    if (e.code === "ArrowRight") {
+      stopPlayback();
+      seekTo(parseFloat(scrubber.value) / 100 + (e.shiftKey ? 1 : 1/FPS));
+    }
+    if (e.code === "Home") { stopPlayback(); seekTo(0); }
+    if (e.code === "End")  { stopPlayback(); seekTo(DURATION); }
+    // number keys 1–5 jump to scene starts
+    const num = parseInt(e.key);
+    if (num >= 1 && num <= SCENES.length) {
+      stopPlayback();
+      seekTo(SCENES[num - 1].start);
+    }
+  });
+
+  // ── Wait for iframe to load, then seek to 0 ─────────────────────────
+  iframeEl.addEventListener("load", () => {
+    scaleIframe();
+    setTimeout(() => seekTo(0), 120);
+  });
+
+  // Forward ?t= hash param if present (e.g. preview.html?t=8)
+  const params = new URL(location.href).searchParams;
+  if (params.has("t")) {
+    iframeEl.addEventListener("load", () => {
+      setTimeout(() => seekTo(parseFloat(params.get("t"))), 150);
+    }, { once: true });
+  }
+
+})();
+</script>
+</body>
+</html>
