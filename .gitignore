@@ -1,6 +1,25 @@
+# Dependencies
 node_modules/
-.hyperframes/
-renders/
-.env
 
+# HyperFrames build artefacts
+.hyperframes/
+
+# Render output (re-generate locally with: npx hyperframes render)
+renders/
+
+# Environment secrets
+.env
+.env.*
+
+# Thumbnail cache
 .thumbnails/
+
+# Editor / OS artefacts
+*.backup-*
+*.bak
+.DS_Store
+Thumbs.db
+
+# Misc temp files
+*.tmp
+*.log
